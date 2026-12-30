@@ -7,8 +7,8 @@ This library can be used to read and write `empires2_x2_p1.dat` files for Age of
 
 ## Supported dat versions
 
-Currently, only the recent versions used in Age of Empires II Definitive Edition are supported
-(`GV_C20` and above, corresponding to FileVersion 7.7 and above).
+The versions used in Age of Empires II Definitive Edition are supported: FileVersion 7.1 to 8.9
+(`GV_C14` to `GV_C32`), and 6.6 (`GV_C9`) from a pre-release build of October 2019.
 
 
 ## Installation

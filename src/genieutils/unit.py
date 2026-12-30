@@ -57,6 +57,9 @@ class DamageGraphic(GenieClass):
 DEAD_FISH_FORMAT = '<hhfbhbfbffffff'
 DEAD_FISH_FORMAT_LENGTH = 41
 
+DEAD_FISH_FORMAT_66 = '<hhfbhbfbfffff'
+DEAD_FISH_FORMAT_LENGTH_66 = struct.calcsize(DEAD_FISH_FORMAT_66)
+
 
 @dataclass(slots=True)
 class DeadFish(GenieClass):
@@ -77,6 +80,45 @@ class DeadFish(GenieClass):
 
     @classmethod
     def from_bytes(cls, content: ByteHandler) -> 'DeadFish':
+        if content.version >= Version.VER_71:
+            return cls.from_bytes_71(content)
+        return cls.from_bytes_66(content)
+
+    @classmethod
+    def from_bytes_66(cls, content: ByteHandler) -> 'DeadFish':
+        walking_graphic, \
+            running_graphic, \
+            rotation_speed, \
+            old_size_class, \
+            tracking_unit, \
+            tracking_unit_mode, \
+            tracking_unit_density, \
+            old_move_algorithm, \
+            turn_radius, \
+            turn_radius_speed, \
+            max_yaw_per_second_moving, \
+            stationary_yaw_revolution_time, \
+            max_yaw_per_second_stationary = struct.unpack(DEAD_FISH_FORMAT_66,
+                                                          content.consume_range(DEAD_FISH_FORMAT_LENGTH_66))
+        return cls(
+            walking_graphic=walking_graphic,
+            running_graphic=running_graphic,
+            rotation_speed=rotation_speed,
+            old_size_class=old_size_class,
+            tracking_unit=tracking_unit,
+            tracking_unit_mode=tracking_unit_mode,
+            tracking_unit_density=tracking_unit_density,
+            old_move_algorithm=old_move_algorithm,
+            turn_radius=turn_radius,
+            turn_radius_speed=turn_radius_speed,
+            max_yaw_per_second_moving=max_yaw_per_second_moving,
+            stationary_yaw_revolution_time=stationary_yaw_revolution_time,
+            max_yaw_per_second_stationary=max_yaw_per_second_stationary,
+            min_collision_size_multiplier=1.0,
+        )
+
+    @classmethod
+    def from_bytes_71(cls, content: ByteHandler) -> 'DeadFish':
         walking_graphic, \
             running_graphic, \
             rotation_speed, \
@@ -110,6 +152,28 @@ class DeadFish(GenieClass):
         )
 
     def to_bytes(self, version: Version) -> bytes:
+        if version >= Version.VER_71:
+            return self.to_bytes_71(version)
+        return self.to_bytes_66(version)
+
+    def to_bytes_66(self, version: Version) -> bytes:
+        return struct.pack(DEAD_FISH_FORMAT_66,
+                           self.walking_graphic,
+                           self.running_graphic,
+                           self.rotation_speed,
+                           self.old_size_class,
+                           self.tracking_unit,
+                           self.tracking_unit_mode,
+                           self.tracking_unit_density,
+                           self.old_move_algorithm,
+                           self.turn_radius,
+                           self.turn_radius_speed,
+                           self.max_yaw_per_second_moving,
+                           self.stationary_yaw_revolution_time,
+                           self.max_yaw_per_second_stationary,
+                           )
+
+    def to_bytes_71(self, version: Version) -> bytes:
         return struct.pack(DEAD_FISH_FORMAT,
                            self.walking_graphic,
                            self.running_graphic,
@@ -147,9 +211,11 @@ class Bird(GenieClass):
         default_task_id = content.read_int_16()
         search_radius = content.read_float()
         work_rate = content.read_float()
-        drop_sites_size = 3
-        if content.version > Version.VER_77:
+        drop_sites_size = 2
+        if content.version >= Version.VER_78:
             drop_sites_size = content.read_int_16()
+        elif content.version >= Version.VER_72:
+            drop_sites_size = 3
         drop_sites = content.read_int_16_array(drop_sites_size)
         task_swap_group = content.read_int_8()
         attack_sound = content.read_int_16()
@@ -157,8 +223,10 @@ class Bird(GenieClass):
         wwise_attack_sound_id = content.read_int_32()
         wwise_move_sound_id = content.read_int_32()
         run_pattern = content.read_int_8()
-        task_size = content.read_int_16()
-        tasks = content.read_class_array(Task, task_size)
+        tasks = []
+        if content.version >= Version.VER_72:
+            task_size = content.read_int_16()
+            tasks = content.read_class_array(Task, task_size)
         return cls(
             default_task_id=default_task_id,
             search_radius=search_radius,
@@ -174,7 +242,7 @@ class Bird(GenieClass):
         )
 
     def to_bytes(self, version: Version) -> bytes:
-        return b''.join([
+        value = b''.join([
             self.write_int_16(self.default_task_id),
             self.write_float(self.search_radius),
             self.write_float(self.work_rate),
@@ -186,9 +254,13 @@ class Bird(GenieClass):
             self.write_int_32(self.wwise_attack_sound_id),
             self.write_int_32(self.wwise_move_sound_id),
             self.write_int_8(self.run_pattern),
-            self.write_int_16(len(self.tasks)),
-            self.write_class_array(self.tasks, version),
         ])
+        if version >= Version.VER_72:
+            value += b''.join([
+                self.write_int_16(len(self.tasks)),
+                self.write_class_array(self.tasks, version),
+            ])
+        return value
 
 
 ATTACK_OR_ARMOR_FORMAT = '<hh'
@@ -250,7 +322,9 @@ class Type50(GenieClass):
         armour_count = content.read_int_16()
         armours = content.read_class_array(AttackOrArmor, armour_count)
         defense_terrain_bonus = content.read_int_16()
-        bonus_damage_resistance = content.read_float()
+        bonus_damage_resistance = 0.0
+        if content.version >= Version.VER_73:
+            bonus_damage_resistance = content.read_float()
         max_range = content.read_float()
         blast_width = content.read_float()
         reload_time = content.read_float()
@@ -267,15 +341,18 @@ class Type50(GenieClass):
         displayed_attack = content.read_int_16()
         displayed_range = content.read_float()
         displayed_reload_time = content.read_float()
-        blast_damage = content.read_float()
+        blast_damage = 0.0
         damage_reflection = 0.0
         friendly_fire_damage = 1.0
         interrupt_frame = -1
         garrison_firepower = 0.0
         attack_graphic_2 = -1
-        if content.version >= Version.VER_84:
+        if content.version >= Version.VER_77:
+            blast_damage = content.read_float()
+        if content.version >= Version.VER_79:
             damage_reflection = content.read_float()
             friendly_fire_damage = content.read_float()
+        if content.version >= Version.VER_84:
             interrupt_frame = content.read_int_16()
             garrison_firepower = content.read_float()
             attack_graphic_2 = content.read_int_16()
@@ -317,7 +394,7 @@ class Type50(GenieClass):
             self.write_int_16(len(self.armours)),
             self.write_class_array(self.armours, version),
             self.write_int_16(self.defense_terrain_bonus),
-            self.write_float(self.bonus_damage_resistance),
+            self.write_float(self.bonus_damage_resistance) if version >= Version.VER_73 else b'',
             self.write_float(self.max_range),
             self.write_float(self.blast_width),
             self.write_float(self.reload_time),
@@ -334,12 +411,16 @@ class Type50(GenieClass):
             self.write_int_16(self.displayed_attack),
             self.write_float(self.displayed_range),
             self.write_float(self.displayed_reload_time),
-            self.write_float(self.blast_damage),
         ])
-        if version >= Version.VER_84:
+        if version >= Version.VER_77:
+            value += self.write_float(self.blast_damage)
+        if version >= Version.VER_79:
             value += b''.join([
                 self.write_float(self.damage_reflection),
                 self.write_float(self.friendly_fire_damage),
+            ])
+        if version >= Version.VER_84:
+            value += b''.join([
                 self.write_int_16(self.interrupt_frame),
                 self.write_float(self.garrison_firepower),
                 self.write_int_16(self.attack_graphic_2),
@@ -414,8 +495,8 @@ class ResourceCost(GenieClass):
 TRAIN_LOCATION_FORMAT = '<hhb'
 TRAIN_LOCATOIN_FORMAT_LENGTH = struct.calcsize(TRAIN_LOCATION_FORMAT)
 
-TRAIN_LOCATION_FORMAT_88 = '<hhbl'
-TRAIN_LOCATOIN_FORMAT_LENGTH_88 = struct.calcsize(TRAIN_LOCATION_FORMAT_88)
+TRAIN_LOCATION_FORMAT_87 = '<hhbl'
+TRAIN_LOCATOIN_FORMAT_LENGTH_87 = struct.calcsize(TRAIN_LOCATION_FORMAT_87)
 
 
 @dataclass(slots=True)
@@ -427,8 +508,8 @@ class TrainLocation(GenieClass):
 
     @classmethod
     def from_bytes(cls, content: ByteHandler) -> 'TrainLocation':
-        if content.version >= Version.VER_88:
-            return cls.from_bytes_88(content)
+        if content.version >= Version.VER_87:
+            return cls.from_bytes_87(content)
         return cls.from_bytes_84(content)
 
     @classmethod
@@ -444,11 +525,11 @@ class TrainLocation(GenieClass):
         )
 
     @classmethod
-    def from_bytes_88(cls, content: ByteHandler) -> 'TrainLocation':
+    def from_bytes_87(cls, content: ByteHandler) -> 'TrainLocation':
         train_time, \
             unit_id, \
             button_id, \
-            hot_key_id = struct.unpack(TRAIN_LOCATION_FORMAT_88, content.consume_range(TRAIN_LOCATOIN_FORMAT_LENGTH_88))
+            hot_key_id = struct.unpack(TRAIN_LOCATION_FORMAT_87, content.consume_range(TRAIN_LOCATOIN_FORMAT_LENGTH_87))
         return cls(
             train_time=train_time,
             unit_id=unit_id,
@@ -457,8 +538,8 @@ class TrainLocation(GenieClass):
         )
 
     def to_bytes(self, version: Version) -> bytes:
-        if version >= Version.VER_88:
-            return struct.pack(TRAIN_LOCATION_FORMAT_88, self.train_time, self.unit_id, self.button_id, self.hot_key_id)
+        if version >= Version.VER_87:
+            return struct.pack(TRAIN_LOCATION_FORMAT_87, self.train_time, self.unit_id, self.button_id, self.hot_key_id)
         return struct.pack(TRAIN_LOCATION_FORMAT, self.train_time, self.unit_id, self.button_id)
 
 
@@ -466,8 +547,8 @@ CREATABLE_FORMAT = '<hhbffbblhhhffhhffffbfffllbh'
 CREATABLE_FORMAT_LENGTH = 77
 CREATABLE_FORMAT_84 = '<hhbffbblhhhhffhhhlbfhllhffffbfffllbh'
 CREATABLE_FORMAT_LENGTH_84 = struct.calcsize(CREATABLE_FORMAT_84)
-CREATABLE_FORMAT_88 = '<ffbblhhhhffhhhlbfhllhffffbfffllbh'
-CREATABLE_FORMAT_LENGTH_88 = struct.calcsize(CREATABLE_FORMAT_88)
+CREATABLE_FORMAT_86 = '<ffbblhhhhffhhhlbfhllhffffbfffllbh'
+CREATABLE_FORMAT_LENGTH_86 = struct.calcsize(CREATABLE_FORMAT_86)
 
 
 @dataclass(slots=True)
@@ -508,11 +589,117 @@ class Creatable(GenieClass):
 
     @classmethod
     def from_bytes(cls, content: ByteHandler) -> 'Creatable':
-        if content.version >= Version.VER_88:
-            return cls.from_bytes_88(content)
-        elif content.version >= Version.VER_84:
+        if content.version >= Version.VER_86:
+            return cls.from_bytes_86(content)
+        elif content.version >= Version.VER_83:
             return cls.from_bytes_84(content)
-        return cls.from_bytes_78(content)
+        elif Version.VER_76 <= content.version <= Version.VER_79:
+            return cls.from_bytes_78(content)
+        return cls.from_bytes_by_field(content)
+
+    @classmethod
+    def from_bytes_by_field(cls, content: ByteHandler) -> 'Creatable':
+        # For the versions without a dedicated format: up to 7.5, and 8.0 to 8.2
+        resource_costs = content.read_class_array_3(ResourceCost)
+        train_locations = [content.read_class(TrainLocation)]
+        rear_attack_modifier, \
+            flank_attack_modifier, \
+            creatable_type, \
+            hero_mode, \
+            garrison_graphic = struct.unpack('<ffbbl', content.consume_range(14))
+        spawning_graphic = -1
+        upgrade_graphic = -1
+        if content.version >= Version.VER_71:
+            spawning_graphic, \
+                upgrade_graphic = struct.unpack('<hh', content.consume_range(4))
+        hero_glow_graphic = -1
+        if content.version >= Version.VER_74:
+            hero_glow_graphic = content.read_int_16()
+        idle_attack_graphic = -1
+        if content.version >= Version.VER_83:
+            idle_attack_graphic = content.read_int_16()
+        max_charge = 0.0
+        recharge_rate = 0.0
+        charge_event = 0
+        charge_type = 0
+        if content.version >= Version.VER_73:
+            max_charge, \
+                recharge_rate, \
+                charge_event, \
+                charge_type = struct.unpack('<ffhh', content.consume_range(12))
+        charge_target = 0
+        if content.version >= Version.VER_80:
+            charge_target = content.read_int_16()
+        charge_projectile_unit = -1
+        attack_priority = 0
+        invulnerability_level = 0.0
+        if content.version >= Version.VER_82:
+            charge_projectile_unit, \
+                attack_priority, \
+                invulnerability_level = struct.unpack('<lbf', content.consume_range(9))
+        button_icon_id = -1
+        button_short_tooltip_id = -1
+        button_extended_tooltip_id = -1
+        button_hotkey_action = -1
+        if content.version >= Version.VER_81:
+            button_icon_id, \
+                button_short_tooltip_id, \
+                button_extended_tooltip_id, \
+                button_hotkey_action = struct.unpack('<hllh', content.consume_range(12))
+        min_conversion_time_mod = 0.0
+        max_conversion_time_mod = 0.0
+        conversion_chance_mod = 0.0
+        if content.version >= Version.VER_76:
+            min_conversion_time_mod, \
+                max_conversion_time_mod, \
+                conversion_chance_mod = struct.unpack('<fff', content.consume_range(12))
+        total_projectiles, \
+            max_total_projectiles, \
+            projectile_spawning_area_1, \
+            projectile_spawning_area_2, \
+            projectile_spawning_area_3, \
+            secondary_projectile_unit, \
+            special_graphic, \
+            special_ability, \
+            displayed_pierce_armour = struct.unpack('<fbfffllbh', content.consume_range(28))
+        return cls(
+            resource_costs=resource_costs,
+            train_locations=train_locations,
+            rear_attack_modifier=rear_attack_modifier,
+            flank_attack_modifier=flank_attack_modifier,
+            creatable_type=creatable_type,
+            hero_mode=hero_mode,
+            garrison_graphic=garrison_graphic,
+            spawning_graphic=spawning_graphic,
+            upgrade_graphic=upgrade_graphic,
+            hero_glow_graphic=hero_glow_graphic,
+            idle_attack_graphic=idle_attack_graphic,
+            max_charge=max_charge,
+            recharge_rate=recharge_rate,
+            charge_event=charge_event,
+            charge_type=charge_type,
+            charge_target=charge_target,
+            charge_projectile_unit=charge_projectile_unit,
+            attack_priority=attack_priority,
+            invulnerability_level=invulnerability_level,
+            button_icon_id=button_icon_id,
+            button_short_tooltip_id=button_short_tooltip_id,
+            button_extended_tooltip_id=button_extended_tooltip_id,
+            button_hotkey_action=button_hotkey_action,
+            min_conversion_time_mod=min_conversion_time_mod,
+            max_conversion_time_mod=max_conversion_time_mod,
+            conversion_chance_mod=conversion_chance_mod,
+            total_projectiles=total_projectiles,
+            max_total_projectiles=max_total_projectiles,
+            projectile_spawning_area=(
+                projectile_spawning_area_1,
+                projectile_spawning_area_2,
+                projectile_spawning_area_3),
+            secondary_projectile_unit=secondary_projectile_unit,
+            special_graphic=special_graphic,
+            special_ability=special_ability,
+            displayed_pierce_armour=displayed_pierce_armour,
+        )
 
     @classmethod
     def from_bytes_78(cls, content: ByteHandler) -> 'Creatable':
@@ -678,7 +865,7 @@ class Creatable(GenieClass):
         )
 
     @classmethod
-    def from_bytes_88(cls, content: ByteHandler) -> 'Creatable':
+    def from_bytes_86(cls, content: ByteHandler) -> 'Creatable':
         resource_costs = content.read_class_array_3(ResourceCost)
         train_location_count = content.read_int_16()
         train_locations = content.read_class_array(TrainLocation, train_location_count)
@@ -714,8 +901,8 @@ class Creatable(GenieClass):
             secondary_projectile_unit, \
             special_graphic, \
             special_ability, \
-            displayed_pierce_armour = struct.unpack(CREATABLE_FORMAT_88,
-                                                   content.consume_range(CREATABLE_FORMAT_LENGTH_88))
+            displayed_pierce_armour = struct.unpack(CREATABLE_FORMAT_86,
+                                                   content.consume_range(CREATABLE_FORMAT_LENGTH_86))
         return cls(
             resource_costs=resource_costs,
             train_locations=train_locations,
@@ -756,11 +943,71 @@ class Creatable(GenieClass):
         )
 
     def to_bytes(self, version: Version) -> bytes:
-        if version >= Version.VER_88:
-            return self.to_bytes_88(version)
-        if version >= Version.VER_84:
+        if version >= Version.VER_86:
+            return self.to_bytes_86(version)
+        if version >= Version.VER_83:
             return self.to_bytes_84(version)
-        return self.to_bytes_78(version)
+        if Version.VER_76 <= version <= Version.VER_79:
+            return self.to_bytes_78(version)
+        return self.to_bytes_by_field(version)
+
+    def to_bytes_by_field(self, version: Version) -> bytes:
+        value = self.write_class_array(self.resource_costs, version) + \
+            self.write_class(self.train_locations[0], version)
+        value += struct.pack('<ffbbl',
+                             self.rear_attack_modifier,
+                             self.flank_attack_modifier,
+                             self.creatable_type,
+                             self.hero_mode,
+                             self.garrison_graphic,
+                             )
+        if version >= Version.VER_71:
+            value += struct.pack('<hh',
+                                 self.spawning_graphic,
+                                 self.upgrade_graphic,
+                                 )
+        if version >= Version.VER_74:
+            value += self.write_int_16(self.hero_glow_graphic)
+        if version >= Version.VER_83:
+            value += self.write_int_16(self.idle_attack_graphic)
+        if version >= Version.VER_73:
+            value += struct.pack('<ffhh',
+                                 self.max_charge,
+                                 self.recharge_rate,
+                                 self.charge_event,
+                                 self.charge_type,
+                                 )
+        if version >= Version.VER_80:
+            value += self.write_int_16(self.charge_target)
+        if version >= Version.VER_82:
+            value += struct.pack('<lbf',
+                                 self.charge_projectile_unit,
+                                 self.attack_priority,
+                                 self.invulnerability_level,
+                                 )
+        if version >= Version.VER_81:
+            value += struct.pack('<hllh',
+                                 self.button_icon_id,
+                                 self.button_short_tooltip_id,
+                                 self.button_extended_tooltip_id,
+                                 self.button_hotkey_action,
+                                 )
+        if version >= Version.VER_76:
+            value += struct.pack('<fff',
+                                 self.min_conversion_time_mod,
+                                 self.max_conversion_time_mod,
+                                 self.conversion_chance_mod,
+                                 )
+        value += struct.pack('<fbfffllbh',
+                             self.total_projectiles,
+                             self.max_total_projectiles,
+                             *self.projectile_spawning_area,
+                             self.secondary_projectile_unit,
+                             self.special_graphic,
+                             self.special_ability,
+                             self.displayed_pierce_armour,
+                             )
+        return value
 
     def to_bytes_78(self, version: Version) -> bytes:
         return self.write_class_array(self.resource_costs, version) + \
@@ -831,11 +1078,11 @@ class Creatable(GenieClass):
                         self.displayed_pierce_armour,
                         )
 
-    def to_bytes_88(self, version: Version) -> bytes:
+    def to_bytes_86(self, version: Version) -> bytes:
         return self.write_class_array(self.resource_costs, version) + \
         self.write_int_16(len(self.train_locations)) + \
         self.write_class_array(self.train_locations, version) + \
-            struct.pack(CREATABLE_FORMAT_88,
+            struct.pack(CREATABLE_FORMAT_86,
                         self.rear_attack_modifier,
                         self.flank_attack_modifier,
                         self.creatable_type,
@@ -901,6 +1148,9 @@ class BuildingAnnex(GenieClass):
 BUILDING_ANNEX_FORMAT_1 = '<hhhhhhbhbhhhhb'
 BUILDING_ANNEX_FORMAT_1_LENGTH = 25
 
+BUILDING_ANNEX_FORMAT_1_66 = '<hhbhbhhhhb'
+BUILDING_ANNEX_FORMAT_1_LENGTH_66 = struct.calcsize(BUILDING_ANNEX_FORMAT_1_66)
+
 BUILDING_ANNEX_FORMAT_2 = '<hhhhllbffhbbbbbb'
 BUILDING_ANNEX_FORMAT_2_LENGTH = 33
 
@@ -936,20 +1186,36 @@ class Building(GenieClass):
 
     @classmethod
     def from_bytes(cls, content: ByteHandler) -> 'Building':
-        construction_graphic_id, \
-            snow_graphic_id, \
-            destruction_graphic_id, \
-            destruction_rubble_graphic_id, \
-            researching_graphic, \
-            research_completed_graphic, \
-            adjacent_mode, \
-            graphics_angle, \
-            disappears_when_built, \
-            stack_unit_id, \
-            foundation_terrain_id, \
-            old_overlap_id, \
-            tech_id, \
-            can_burn = struct.unpack(BUILDING_ANNEX_FORMAT_1, content.consume_range(BUILDING_ANNEX_FORMAT_1_LENGTH))
+        if content.version >= Version.VER_71:
+            construction_graphic_id, \
+                snow_graphic_id, \
+                destruction_graphic_id, \
+                destruction_rubble_graphic_id, \
+                researching_graphic, \
+                research_completed_graphic, \
+                adjacent_mode, \
+                graphics_angle, \
+                disappears_when_built, \
+                stack_unit_id, \
+                foundation_terrain_id, \
+                old_overlap_id, \
+                tech_id, \
+                can_burn = struct.unpack(BUILDING_ANNEX_FORMAT_1, content.consume_range(BUILDING_ANNEX_FORMAT_1_LENGTH))
+        else:
+            destruction_graphic_id = -1
+            destruction_rubble_graphic_id = -1
+            researching_graphic = -1
+            research_completed_graphic = -1
+            construction_graphic_id, \
+                snow_graphic_id, \
+                adjacent_mode, \
+                graphics_angle, \
+                disappears_when_built, \
+                stack_unit_id, \
+                foundation_terrain_id, \
+                old_overlap_id, \
+                tech_id, \
+                can_burn = struct.unpack(BUILDING_ANNEX_FORMAT_1_66, content.consume_range(BUILDING_ANNEX_FORMAT_1_LENGTH_66))
 
         annexes = content.read_class_array_4(BuildingAnnex)
 
@@ -1008,22 +1274,37 @@ class Building(GenieClass):
         )
 
     def to_bytes(self, version: Version) -> bytes:
-        return struct.pack(BUILDING_ANNEX_FORMAT_1,
-                           self.construction_graphic_id,
-                           self.snow_graphic_id,
-                           self.destruction_graphic_id,
-                           self.destruction_rubble_graphic_id,
-                           self.researching_graphic,
-                           self.research_completed_graphic,
-                           self.adjacent_mode,
-                           self.graphics_angle,
-                           self.disappears_when_built,
-                           self.stack_unit_id,
-                           self.foundation_terrain_id,
-                           self.old_overlap_id,
-                           self.tech_id,
-                           self.can_burn,
-                           ) + \
+        if version >= Version.VER_71:
+            start = struct.pack(BUILDING_ANNEX_FORMAT_1,
+                               self.construction_graphic_id,
+                               self.snow_graphic_id,
+                               self.destruction_graphic_id,
+                               self.destruction_rubble_graphic_id,
+                               self.researching_graphic,
+                               self.research_completed_graphic,
+                               self.adjacent_mode,
+                               self.graphics_angle,
+                               self.disappears_when_built,
+                               self.stack_unit_id,
+                               self.foundation_terrain_id,
+                               self.old_overlap_id,
+                               self.tech_id,
+                               self.can_burn,
+                               )
+        else:
+            start = struct.pack(BUILDING_ANNEX_FORMAT_1_66,
+                               self.construction_graphic_id,
+                               self.snow_graphic_id,
+                               self.adjacent_mode,
+                               self.graphics_angle,
+                               self.disappears_when_built,
+                               self.stack_unit_id,
+                               self.foundation_terrain_id,
+                               self.old_overlap_id,
+                               self.tech_id,
+                               self.can_burn,
+                               )
+        return start + \
             self.write_class_array(self.annexes, version) + \
             struct.pack(BUILDING_ANNEX_FORMAT_2,
                         self.head_unit,
@@ -1043,8 +1324,12 @@ class Building(GenieClass):
 FORMAT = ('<bhllhhhhhbhfbfffhhhhbbhbhbbhhhhffbbhbhfbbbbbfblllbbbbbbbbbhbbfffll')
 FORMAT_LENGTH = 140
 
-FORMAT_88 = ('<bhllhhhhhbhfbfffhhhhbbhbhbbhhhhffbbhbhfbbbbbfbllbbbbbbbbbhbbfffll')
-FORMAT_LENGTH_88 = struct.calcsize(FORMAT_88)
+# Before 7.2, language_dll_name and language_dll_creation are 16 bits wide
+FORMAT_66 = ('<bhhhhhhhhbhfbfffhhhhbbhbhbbhhhhffbbhbhfbbbbbfblllbbbbbbbbbhbbfffll')
+FORMAT_LENGTH_66 = struct.calcsize(FORMAT_66)
+
+FORMAT_87 = ('<bhllhhhhhbhfbfffhhhhbbhbhbbhhhhffbbhbhfbbbbbfbllbbbbbbbbbhbbfffll')
+FORMAT_LENGTH_87 = struct.calcsize(FORMAT_87)
 
 
 @dataclass(slots=True)
@@ -1134,12 +1419,15 @@ class Unit(GenieClass):
 
     @classmethod
     def from_bytes(cls, content: ByteHandler) -> 'Unit':
-        if content.version >= Version.VER_88:
-            return cls.from_bytes_88(content)
+        if content.version >= Version.VER_87:
+            return cls.from_bytes_87(content)
         return cls.from_bytes_84(content)
 
     @classmethod
     def from_bytes_84(cls, content: ByteHandler) -> 'Unit':
+        format_, format_length = FORMAT, FORMAT_LENGTH
+        if content.version < Version.VER_72:
+            format_, format_length = FORMAT_66, FORMAT_LENGTH_66
         type_, \
             id_, \
             language_dll_name, \
@@ -1201,7 +1489,7 @@ class Unit(GenieClass):
             outline_size_y, \
             outline_size_z, \
             scenario_triggers_1, \
-            scenario_triggers_2 = struct.unpack(FORMAT, content.consume_range(FORMAT_LENGTH))
+            scenario_triggers_2 = struct.unpack(format_, content.consume_range(format_length))
 
         resource_storages = content.read_class_array_3(ResourceStorage)
         damage_graphic_size = content.read_int_8()
@@ -1240,9 +1528,7 @@ class Unit(GenieClass):
                 if type_ == UnitType.Building:
                     building = content.read_class(Building)
 
-        if creatable:
-            if not creatable.train_locations:
-                creatable.train_locations = [TrainLocation(train_time=0, unit_id=-1, button_id=0, hot_key_id=16_000)]
+        if creatable and creatable.train_locations:
             creatable.train_locations[0].hot_key_id = hot_key
 
         return cls(
@@ -1331,7 +1617,7 @@ class Unit(GenieClass):
         )
 
     @classmethod
-    def from_bytes_88(cls, content: ByteHandler) -> 'Unit':
+    def from_bytes_87(cls, content: ByteHandler) -> 'Unit':
         type_, \
             id_, \
             language_dll_name, \
@@ -1392,7 +1678,7 @@ class Unit(GenieClass):
             outline_size_y, \
             outline_size_z, \
             scenario_triggers_1, \
-            scenario_triggers_2 = struct.unpack(FORMAT_88, content.consume_range(FORMAT_LENGTH_88))
+            scenario_triggers_2 = struct.unpack(FORMAT_87, content.consume_range(FORMAT_LENGTH_87))
 
         hot_key = 16_000
         resource_storages = content.read_class_array_3(ResourceStorage)
@@ -1520,8 +1806,8 @@ class Unit(GenieClass):
         )
 
     def to_bytes(self, version: Version) -> bytes:
-        if version >= Version.VER_88:
-            return self.to_bytes_88(version)
+        if version >= Version.VER_87:
+            return self.to_bytes_87(version)
         return self.to_bytes_84(version)
 
     def to_bytes_84(self, version: Version) -> bytes:
@@ -1547,7 +1833,7 @@ class Unit(GenieClass):
                     creatable = self.write_class(self.creatable, version) if self.creatable is not None else b''
                 if self.type == UnitType.Building:
                     building = self.write_class(self.building, version) if self.building is not None else b''
-        return struct.pack(FORMAT,
+        return struct.pack(FORMAT if version >= Version.VER_72 else FORMAT_66,
                            self.type,
                            self.id,
                            self.language_dll_name,
@@ -1634,7 +1920,7 @@ class Unit(GenieClass):
             building,
         ])
 
-    def to_bytes_88(self, version: Version) -> bytes:
+    def to_bytes_87(self, version: Version) -> bytes:
         speed = b''
         dead_fish = b''
         bird = b''
@@ -1657,7 +1943,7 @@ class Unit(GenieClass):
                     creatable = self.write_class(self.creatable, version) if self.creatable is not None else b''
                 if self.type == UnitType.Building:
                     building = self.write_class(self.building, version) if self.building is not None else b''
-        return struct.pack(FORMAT_88,
+        return struct.pack(FORMAT_87,
                            self.type,
                            self.id,
                            self.language_dll_name,
