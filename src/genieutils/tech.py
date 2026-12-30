@@ -83,8 +83,12 @@ class Tech(GenieClass):
         civ = content.read_int_16()
         full_tech_mode = content.read_int_16()
         research_location = content.read_int_16()
-        language_dll_name = content.read_int_32()
-        language_dll_description = content.read_int_32()
+        if content.version >= Version.VER_75:
+            language_dll_name = content.read_int_32()
+            language_dll_description = content.read_int_32()
+        else:
+            language_dll_name = content.read_int_16()
+            language_dll_description = content.read_int_16()
         research_time = content.read_int_16()
         effect_id = content.read_int_16()
         type = content.read_int_16()
@@ -94,7 +98,9 @@ class Tech(GenieClass):
         language_dll_tech_tree = content.read_int_32()
         hot_key = content.read_int_32()
         name = content.read_debug_string()
-        repeatable = content.read_int_8()
+        repeatable = 0
+        if content.version >= Version.VER_72:
+            repeatable = content.read_int_8()
         research_locations = [ResearchLocation(
             button_id=button_id,
             research_time=research_time,
@@ -169,6 +175,7 @@ class Tech(GenieClass):
             research_time = self.research_locations[0].research_time
             button_id = self.research_locations[0].button_id
             hot_key = self.research_locations[0].hot_key_id
+        write_string_id = self.write_int_32 if version >= Version.VER_75 else self.write_int_16
         return b''.join([
             self.write_int_16_array(self.required_techs),
             self.write_class_array(self.resource_costs, version),
@@ -176,8 +183,8 @@ class Tech(GenieClass):
             self.write_int_16(self.civ),
             self.write_int_16(self.full_tech_mode),
             self.write_int_16(research_location),
-            self.write_int_32(self.language_dll_name),
-            self.write_int_32(self.language_dll_description),
+            write_string_id(self.language_dll_name),
+            write_string_id(self.language_dll_description),
             self.write_int_16(research_time),
             self.write_int_16(self.effect_id),
             self.write_int_16(self.type),
@@ -187,7 +194,7 @@ class Tech(GenieClass):
             self.write_int_32(self.language_dll_tech_tree),
             self.write_int_32(hot_key),
             self.write_debug_string(self.name),
-            self.write_int_8(self.repeatable),
+            self.write_int_8(self.repeatable) if version >= Version.VER_72 else b'',
         ])
 
     def to_bytes_88(self, version: Version) -> bytes:

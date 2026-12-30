@@ -7,8 +7,8 @@ from genieutils.versions import Version
 FORMAT = '<hhbhhhhhhhhfffbfbbhhbbbhhhhhhll'
 FORMAT_LENGTH = 67
 
-FORMAT_88 = '<hhbhhhhhhhhfffbfbbhhbbbhhhhhhllh'
-FORMAT_LENGTH_88 = struct.calcsize(FORMAT_88)
+FORMAT_85 = '<hhbhhhhhhhhfffbfbbhhbbbhhhhhhllh'
+FORMAT_LENGTH_85 = struct.calcsize(FORMAT_85)
 
 
 @dataclass(slots=True)
@@ -48,8 +48,8 @@ class Task(GenieClass):
 
     @classmethod
     def from_bytes(cls, content: ByteHandler) -> 'Task':
-        if content.version >= Version.VER_88:
-            return cls.from_bytes_88(content)
+        if content.version >= Version.VER_85:
+            return cls.from_bytes_85(content)
         return cls.from_bytes_84(content)
 
     @classmethod
@@ -125,7 +125,7 @@ class Task(GenieClass):
         )
 
     @classmethod
-    def from_bytes_88(cls, content: ByteHandler) -> 'Task':
+    def from_bytes_85(cls, content: ByteHandler) -> 'Task':
         task_type, \
             id_, \
             is_default, \
@@ -158,8 +158,8 @@ class Task(GenieClass):
             wwise_resource_gathering_sound_id, \
             wwise_resource_deposit_sound_id, \
             enabled = struct.unpack(
-            FORMAT_88,
-            content.consume_range(FORMAT_LENGTH_88)
+            FORMAT_85,
+            content.consume_range(FORMAT_LENGTH_85)
         )
 
         return cls(
@@ -198,8 +198,8 @@ class Task(GenieClass):
         )
 
     def to_bytes(self, version: Version) -> bytes:
-        if version >= Version.VER_88:
-            return self.to_bytes_88(version)
+        if version >= Version.VER_85:
+            return self.to_bytes_85(version)
         return self.to_bytes_84(version)
 
 
@@ -239,8 +239,8 @@ class Task(GenieClass):
                            )
 
 
-    def to_bytes_88(self, version: Version) -> bytes:
-        return struct.pack(FORMAT_88,
+    def to_bytes_85(self, version: Version) -> bytes:
+        return struct.pack(FORMAT_85,
                            self.task_type,
                            self.id,
                            self.is_default,

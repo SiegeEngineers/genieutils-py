@@ -46,7 +46,9 @@ class Sound(GenieClass):
         play_delay = content.read_int_16()
         items_size = content.read_int_16()
         cache_time = content.read_int_32()
-        total_probability = content.read_int_16()
+        total_probability = 100
+        if content.version >= Version.VER_71:
+            total_probability = content.read_int_16()
         items = content.read_class_array(SoundItem, items_size)
         return cls(
             id=id_,
@@ -62,6 +64,6 @@ class Sound(GenieClass):
             self.write_int_16(self.play_delay),
             self.write_int_16(len(self.items)),
             self.write_int_32(self.cache_time),
-            self.write_int_16(self.total_probability),
+            self.write_int_16(self.total_probability, if_=(version >= Version.VER_71)),
             self.write_class_array(self.items, version),
         ])

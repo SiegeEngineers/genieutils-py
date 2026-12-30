@@ -5,8 +5,10 @@ import pytest
 
 from genieutils.common import ByteHandler
 from genieutils.datfile import DatFile
+from genieutils.versions import Version
 
 TESTDATA_DIR = Path(__file__).with_name('testdata')
+SUPPORTED_VERSIONS = {version.value for version in Version if version != Version.UNDEFINED}
 
 
 class TestDatCompatibility:
@@ -18,7 +20,7 @@ class TestDatCompatibility:
         version, data = self.get_version(datfile)
         print(datfile)
         print(version)
-        if version in ('VER 8.9', 'VER 8.8', 'VER 8.4', 'VER 7.8', 'VER 7.7'):
+        if version in SUPPORTED_VERSIONS:
             byte_handler = ByteHandler(memoryview(data))
             content = DatFile.from_bytes(byte_handler)
             re_encoded = content.to_bytes()
